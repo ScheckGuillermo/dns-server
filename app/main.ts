@@ -17,7 +17,7 @@ udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
             z: 0,
             rcode: 0,
             qdCount: 1,
-            anCount: 0,
+            anCount: 1,
             nsCount: 0,
             arCount: 0
         })
@@ -25,10 +25,18 @@ udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
         const question = writeQuestion({
             name: "codecrafters.io",
             type: 1,
-            qlass: 1
+            class: 1
         });
 
-        const response = Buffer.concat([header, question]);
+        const answer = writeAnswer({
+            name: "codecrafters.io",
+            type: 1,
+            class: 1,
+            ttl: 60,
+            rdata: encodeIPv4("")
+        });
+
+        const response = Buffer.concat([header, question, answer]);
         udpSocket.send(response, remoteAddr.port, remoteAddr.address);
     } catch (e) {
         console.log(`Error sending data: ${e}`);
@@ -78,10 +86,27 @@ function writeQuestion(question: DnsQuestion): Buffer {
 
     const typeAndClass = Buffer.alloc(4);
     typeAndClass.writeUInt16BE(question.type, 0);
-    typeAndClass.writeUInt16BE(question.qlass, 2);
+    typeAndClass.writeUInt16BE(question.class, 2);
 
     return Buffer.concat([nameBuffer, typeAndClass]);
 
+}
+
+function encodeIPv4(ip: string): Buffer {
+    const parts = ip.split(".").map(Number);
+    return Buffer.from(parts);
+}
+
+function writeAnswer(answer: DnsAnswer): Buffer {
+    const nameBuffer = encodeDomainName(answer.name);
+
+    const fixedPart = Buffer.alloc(10);
+    fixedPart.writeUInt16BE(answer.type, 0);
+    fixedPart.writeUInt16BE(answer.class, 2);
+    fixedPart.writeUInt32BE(answer.ttl, 4);
+    fixedPart.writeUInt16BE(answer.rdata.length, 8);
+
+    return Buffer.concat([nameBuffer, fixedPart, answer.rdata]);
 }
 
 // Interfaces
@@ -105,5 +130,13 @@ interface DnsHeader {
 interface DnsQuestion {
     name: string;
     type: number;
-    qlass: number;
+    class: number;
+}
+
+interface DnsAnswer {
+    name: string;
+    type: number;
+    class: number;
+    ttl: number;
+    rdata: Buffer;
 }
