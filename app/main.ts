@@ -1,17 +1,12 @@
 import * as dgram from "dgram";
 
-// You can use print statements as follows for debugging, they'll be visible when running tests.
-console.log("Logs from your program will appear here!");
-
-// TODO: Uncomment the code below to pass the first stage
-
 const udpSocket: dgram.Socket = dgram.createSocket("udp4");
 udpSocket.bind(2053, "127.0.0.1");
 
 udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
     try {
         console.log(`Received data from ${remoteAddr.address}:${remoteAddr.port}`);
-        const response = writeHeader({
+        const header = writeHeader({
             id: 1234,
             qr: 1,
             opcode: 0,
@@ -21,16 +16,26 @@ udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
             ra: 0,
             z: 0,
             rcode: 0,
-            qdCount: 0,
+            qdCount: 1,
             anCount: 0,
             nsCount: 0,
             arCount: 0
         })
+
+        const question = writeQuestion({
+            name: "codecrafters.io",
+            type: 1,
+            qlass: 1
+        });
+
+        const response = Buffer.concat([header, question]);
         udpSocket.send(response, remoteAddr.port, remoteAddr.address);
     } catch (e) {
         console.log(`Error sending data: ${e}`);
     }
 });
+
+
 
 function writeHeader(header: DnsHeader): Buffer {
     const buffer = Buffer.alloc(12);
@@ -53,6 +58,34 @@ function writeHeader(header: DnsHeader): Buffer {
 
 }
 
+function encodeDomainName(name: string): Buffer {
+    const labels = name.split(".");
+    const parts: Buffer[] = [];
+
+    for (const label of labels) {
+        const lengthByte = Buffer.from([label.length]);
+        const labelBytes = Buffer.from(label, "ascii");
+        parts.push(lengthByte, labelBytes);
+    }
+
+    parts.push(Buffer.from([0x00])); // Null byte to terminate the domain name
+
+    return Buffer.concat(parts);
+}
+
+function writeQuestion(question: DnsQuestion): Buffer {
+    const nameBuffer = encodeDomainName(question.name);
+
+    const typeAndClass = Buffer.alloc(4);
+    typeAndClass.writeUInt16BE(question.type, 0);
+    typeAndClass.writeUInt16BE(question.qlass, 2);
+
+    return Buffer.concat([nameBuffer, typeAndClass]);
+
+}
+
+// Interfaces
+
 interface DnsHeader {
     id: number;
     qr: number;
@@ -67,4 +100,10 @@ interface DnsHeader {
     anCount: number;
     nsCount: number;
     arCount: number;
+}
+
+interface DnsQuestion {
+    name: string;
+    type: number;
+    qlass: number;
 }
