@@ -33,7 +33,7 @@ udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
             type: 1,
             class: 1,
             ttl: 60,
-            rdata: encodeIPv4("")
+            rdata: encodeIPv4("8.8.8.8")
         });
 
         const response = Buffer.concat([header, question, answer]);
