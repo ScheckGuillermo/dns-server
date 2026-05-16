@@ -6,16 +6,18 @@ udpSocket.bind(2053, "127.0.0.1");
 udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
     try {
         console.log(`Received data from ${remoteAddr.address}:${remoteAddr.port}`);
+
+        const request = parseHeader(data);
         const header = writeHeader({
-            id: 1234,
+            id: request.id,
             qr: 1,
-            opcode: 0,
+            opcode: request.opcode,
             aa: 0,
             tc: 0,
-            rd: 0,
+            rd: request.rd,
             ra: 0,
             z: 0,
-            rcode: 0,
+            rcode: request.opcode === 0 ? 0 : 4, // If it's a standard query, no error. Otherwise, set Not Implemented. 
             qdCount: 1,
             anCount: 1,
             nsCount: 0,
@@ -64,6 +66,43 @@ function writeHeader(header: DnsHeader): Buffer {
 
     return buffer;
 
+}
+
+function parseHeader(data: Buffer): DnsHeader {
+    const id = data.readUInt16BE(0);
+
+    const byte2 = data.readUInt8(2);
+    const qr = (byte2 >> 7) & 0x01;
+    const opcode = (byte2 >> 3) & 0x0F;
+    const aa = (byte2 >> 2) & 0x01;
+    const tc = (byte2 >> 1) & 0x01;
+    const rd = byte2 & 0x01;
+
+    const byte3 = data.readUInt8(3);
+    const ra = (byte3 >> 7) & 0x01;
+    const z = (byte3 >> 4) & 0x07;
+    const rcode = byte3 & 0x0F;
+
+    const qdCount = data.readUInt16BE(4);
+    const anCount = data.readUInt16BE(6);
+    const nsCount = data.readUInt16BE(8);
+    const arCount = data.readUInt16BE(10);
+
+    return {
+        id,
+        qr,
+        opcode,
+        aa,
+        tc,
+        rd,
+        ra,
+        z,
+        rcode,
+        qdCount,
+        anCount,
+        nsCount,
+        arCount
+    };
 }
 
 function encodeDomainName(name: string): Buffer {
