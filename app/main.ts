@@ -7,38 +7,42 @@ udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
     try {
         console.log(`Received data from ${remoteAddr.address}:${remoteAddr.port}`);
 
-        const request = parseHeader(data);
-        const header = writeHeader({
-            id: request.id,
+        // Parse the request
+        const reqHeader = parseHeader(data);
+        const { question: reqQuestion } = parseQuestion(data, 12);
+
+        // Encode the response
+        const resHeader = writeHeader({
+            id: reqHeader.id,
             qr: 1,
-            opcode: request.opcode,
+            opcode: reqHeader.opcode,
             aa: 0,
             tc: 0,
-            rd: request.rd,
+            rd: reqHeader.rd,
             ra: 0,
             z: 0,
-            rcode: request.opcode === 0 ? 0 : 4, // If it's a standard query, no error. Otherwise, set Not Implemented. 
+            rcode: reqHeader.opcode === 0 ? 0 : 4, // If it's a standard query, no error. Otherwise, set Not Implemented. 
             qdCount: 1,
             anCount: 1,
             nsCount: 0,
             arCount: 0
         })
 
-        const question = writeQuestion({
-            name: "codecrafters.io",
+        const resQuestion = writeQuestion({
+            name: reqQuestion.name,
             type: 1,
             class: 1
         });
 
-        const answer = writeAnswer({
-            name: "codecrafters.io",
+        const resAnswer = writeAnswer({
+            name: reqQuestion.name,
             type: 1,
             class: 1,
             ttl: 60,
             rdata: encodeIPv4("8.8.8.8")
         });
 
-        const response = Buffer.concat([header, question, answer]);
+        const response = Buffer.concat([resHeader, resQuestion, resAnswer]);
         udpSocket.send(response, remoteAddr.port, remoteAddr.address);
     } catch (e) {
         console.log(`Error sending data: ${e}`);
@@ -118,6 +122,45 @@ function encodeDomainName(name: string): Buffer {
     parts.push(Buffer.from([0x00])); // Null byte to terminate the domain name
 
     return Buffer.concat(parts);
+}
+
+function parseDomainName(data: Buffer, startOffset: number): { name: string; offset: number } {
+    const labels: string[] = [];
+    let offset = startOffset;
+
+    while (true) {
+        const length = data.readUInt8(offset);
+        offset += 1;
+
+        if (length === 0) {
+            break; // End of domain name
+        }
+
+        const label = data.toString("ascii", offset, offset + length);
+        labels.push(label);
+        offset += length;
+    }
+
+    return {
+        name: labels.join("."),
+        offset
+    };
+}
+
+function parseQuestion(data: Buffer, offset: number): { question: DnsQuestion; offset: number } {
+    const { name, offset: afterName } = parseDomainName(data, offset);
+    
+    const type = data.readUInt16BE(afterName);
+    const qclass = data.readUInt16BE(afterName + 2);
+
+    return {
+        question: {
+            name,
+            type,
+            class: qclass
+        },
+        offset: afterName + 4
+    };
 }
 
 function writeQuestion(question: DnsQuestion): Buffer {
