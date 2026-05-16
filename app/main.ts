@@ -9,7 +9,14 @@ udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
 
         // Parse the request
         const reqHeader = parseHeader(data);
-        const { question: reqQuestion } = parseQuestion(data, 12);
+
+        const questions: DnsQuestion[] = [];
+        let offset = 12;
+        for (let i = 0; i < reqHeader.qdCount; i++) {
+            const { question, offset: newOffset } = parseQuestion(data, offset);
+            questions.push(question);
+            offset = newOffset;
+        }
 
         // Encode the response
         const resHeader = writeHeader({
@@ -22,27 +29,23 @@ udpSocket.on("message", (data: Buffer, remoteAddr: dgram.RemoteInfo) => {
             ra: 0,
             z: 0,
             rcode: reqHeader.opcode === 0 ? 0 : 4, // If it's a standard query, no error. Otherwise, set Not Implemented. 
-            qdCount: 1,
-            anCount: 1,
+            qdCount: questions.length,
+            anCount: questions.length,
             nsCount: 0,
             arCount: 0
         })
 
-        const resQuestion = writeQuestion({
-            name: reqQuestion.name,
-            type: 1,
-            class: 1
-        });
+        const resQuestions = questions.map((q) => writeQuestion({name: q.name, type: 1, class: 1}));
 
-        const resAnswer = writeAnswer({
-            name: reqQuestion.name,
+        const resAnswers = questions.map((q) => writeAnswer({
+            name: q.name,
             type: 1,
             class: 1,
             ttl: 60,
-            rdata: encodeIPv4("8.8.8.8")
-        });
+            rdata: encodeIPv4("8.8.8.8")}));
 
-        const response = Buffer.concat([resHeader, resQuestion, resAnswer]);
+
+        const response = Buffer.concat([resHeader, ...resQuestions, ...resAnswers]);
         udpSocket.send(response, remoteAddr.port, remoteAddr.address);
     } catch (e) {
         console.log(`Error sending data: ${e}`);
@@ -127,9 +130,26 @@ function encodeDomainName(name: string): Buffer {
 function parseDomainName(data: Buffer, startOffset: number): { name: string; offset: number } {
     const labels: string[] = [];
     let offset = startOffset;
+    let jumped = false;
+    let offsetAfterPointer = startOffset;
 
     while (true) {
         const length = data.readUInt8(offset);
+
+        if((length & 0xC0) === 0xC0) { // Pointer
+            const byte1 = data.readUInt8(offset);
+            const byte2 = data.readUInt8(offset + 1);
+            const pointerOffset = ((byte1 & 0x3F) << 8) | byte2;
+
+            if(!jumped) {
+                offsetAfterPointer = offset + 2; // Save the position after the pointer for later
+                jumped = true;
+            }
+
+            offset = pointerOffset; // Jump to the pointer offset
+            continue;
+        }
+
         offset += 1;
 
         if (length === 0) {
@@ -143,7 +163,7 @@ function parseDomainName(data: Buffer, startOffset: number): { name: string; off
 
     return {
         name: labels.join("."),
-        offset
+        offset: jumped ? offsetAfterPointer : offset
     };
 }
 
