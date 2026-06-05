@@ -1,7 +1,17 @@
 import type { DnsHeader } from "./types";
+import { HEADER_SIZE } from "./constants";
+
+const DEFAULT_HEADER: DnsHeader = {
+    id: 0, qr: 0, opcode: 0, aa: 0, tc: 0, rd: 0, ra: 0, z: 0, rcode: 0,
+    qdCount: 0, anCount: 0, nsCount: 0, arCount: 0
+};
+
+export function createHeader(overrides: Partial<DnsHeader>): DnsHeader {
+    return { ...DEFAULT_HEADER, ...overrides };
+}
 
 export function writeHeader(header: DnsHeader): Buffer {
-    const buffer = Buffer.alloc(12);
+    const buffer = Buffer.alloc(HEADER_SIZE);
     buffer.writeUInt16BE(header.id, 0);
 
     //Byte 2: QR (1 bit), Opcode (4 bits), AA (1 bit), TC (1 bit), RD (1 bit)
